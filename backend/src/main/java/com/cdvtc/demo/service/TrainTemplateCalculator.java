@@ -20,56 +20,39 @@ public final class TrainTemplateCalculator {
         if (request == null) {
             throw new IllegalArgumentException("车次模板不能为空");
         }
-        if (request.getDepartureTime() == null || request.getArrivalTime() == null) {
-            throw new IllegalArgumentException("始发时间和终到时间不能为空");
-        }
+        if (request.getDepartureTime() == null) throw new IllegalArgumentException("始发时间不能为空");
         List<TrainSaveRequest.Stop> stops = normalizeStops(request.getStops());
         LocalDateTime departureTime = request.getDepartureTime();
-        LocalDateTime arrivalTime = request.getArrivalTime();
-        if (!arrivalTime.isAfter(departureTime)) {
-            arrivalTime = arrivalTime.plusDays(1);
-        }
-        long totalMinutes = Duration.between(departureTime, arrivalTime).toMinutes();
-        if (totalMinutes <= 0 || totalMinutes > 24 * 60) {
-            throw new IllegalArgumentException("车次运行时长必须大于 0 且不超过 24 小时");
-        }
 
-        long stopoverMinutes = 0;
         for (int i = 1; i < stops.size() - 1; i++) {
             int minutes = stops.get(i).getStopoverTime() == null ? 0 : stops.get(i).getStopoverTime();
             if (minutes < 0 || minutes > 999) {
                 throw new IllegalArgumentException("中间站停留分钟必须在 0 到 999 之间");
             }
             stops.get(i).setStopoverTime(minutes);
-            stopoverMinutes += minutes;
         }
         stops.get(0).setStopoverTime(0);
         stops.get(stops.size() - 1).setStopoverTime(0);
 
-        int segments = stops.size() - 1;
-        long remainingRuntime = totalMinutes - stopoverMinutes;
-        if (remainingRuntime < segments) {
-            throw new IllegalArgumentException("扣除停留时间后，剩余运行时间不足以覆盖所有区间");
-        }
-
-        long baseRuntime = remainingRuntime / segments;
-        int remainder = (int) (remainingRuntime % segments);
         LocalDateTime previousDeparture = departureTime;
         stops.get(0).setArrivalTime(departureTime);
         stops.get(0).setDepartureTime(departureTime);
-        for (int i = 0; i < segments; i++) {
-            long segmentMinutes = baseRuntime + (i < remainder ? 1 : 0);
-            TrainSaveRequest.Stop from = stops.get(i);
-            TrainSaveRequest.Stop to = stops.get(i + 1);
-            LocalDateTime arrival = previousDeparture.plusMinutes(segmentMinutes);
-            to.setArrivalTime(arrival);
-            if (i + 1 < stops.size() - 1) {
-                to.setDepartureTime(arrival.plusMinutes(to.getStopoverTime()));
-                previousDeparture = to.getDepartureTime();
+        for (int i = 1; i < stops.size(); i++) {
+            TrainSaveRequest.Stop stop = stops.get(i);
+            if (stop.getArrivalTime() == null) throw new IllegalArgumentException("请填写第" + (i + 1) + "站到达时间");
+            LocalDateTime arrival = stop.getArrivalTime();
+            while (!arrival.isAfter(previousDeparture)) arrival = arrival.plusDays(1);
+            stop.setArrivalTime(arrival);
+            if (i < stops.size() - 1) {
+                stop.setDepartureTime(arrival.plusMinutes(stop.getStopoverTime()));
+                previousDeparture = stop.getDepartureTime();
             } else {
-                to.setDepartureTime(null);
+                stop.setDepartureTime(null);
             }
         }
+        LocalDateTime arrivalTime = stops.get(stops.size() - 1).getArrivalTime();
+        long totalMinutes = Duration.between(departureTime, arrivalTime).toMinutes();
+        if (totalMinutes <= 0 || totalMinutes > 24 * 60) throw new IllegalArgumentException("车次运行时长必须大于 0 且不超过 24 小时");
 
         List<TrainSaveRequest.Fare> fullFares = normalizeFullFares(request.getFares(), stops);
         List<TrainSaveRequest.Fare> intervalFares = new ArrayList<>();
