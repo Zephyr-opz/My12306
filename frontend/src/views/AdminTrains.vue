@@ -7,7 +7,6 @@
         <el-row :gutter="18">
           <el-col :span="8"><el-form-item label="车次号" required><el-input v-model="form.trainNumber" placeholder="例如 G2001" /></el-form-item></el-col>
           <el-col :span="8"><el-form-item label="始发时间" required><el-time-picker v-model="form.departureTime" value-format="HH:mm:ss" placeholder="选择时间" /></el-form-item></el-col>
-          <el-col :span="8"><el-form-item label="终到时间" required><el-time-picker v-model="form.arrivalTime" value-format="HH:mm:ss" placeholder="选择时间" /></el-form-item></el-col>
           <el-col :span="8"><el-form-item label="默认席别"><el-select v-model="form.trainTag" placeholder="选择席别"><el-option v-for="option in seatTypeOptions" :key="option.value" :label="option.label" :value="String(option.value)" /></el-select></el-form-item></el-col>
           <el-col :span="8"><el-form-item label="运行开始" required><el-date-picker v-model="form.runStartDate" type="date" value-format="YYYY-MM-DD" /></el-form-item></el-col>
           <el-col :span="8"><el-form-item label="运行结束" required><el-date-picker v-model="form.runEndDate" type="date" value-format="YYYY-MM-DD" /></el-form-item></el-col>
@@ -16,7 +15,7 @@
         </el-row>
 
         <el-divider content-position="left">经停站（按顺序填写）</el-divider>
-        <el-alert class="field-help" type="info" :closable="false" title="说明：首行自动作为始发站，末行自动作为终点站；只填写中间站停留分钟，系统会根据始发/终到时间自动计算各站到发时间；首站和末站停留固定为 0。" />
+        <el-alert class="field-help" type="info" :closable="false" title="说明：按站序手动填写每站到达时间；始发站到达时间与始发时间一致，中间站发车时间由到达时间加停留分钟计算，终点站不填写发车时间。时间按站序自动处理跨午夜。" />
         <div class="stop-toolbar">
           <span>上方始发站和终点站会自动同步到首行、末行；拖动站点后也会同步回上方。</span>
           <el-button type="primary" plain circle :icon="Refresh" title="刷新经停站" aria-label="刷新经停站" @click="refreshBoundaryStops" />
@@ -27,6 +26,8 @@
           <el-tag v-if="index === 0" type="success">始发站</el-tag>
           <el-tag v-else-if="index === form.stops.length - 1" type="warning">终点站</el-tag>
           <el-select v-model="stop.stationId" filterable clearable placeholder="选择车站" class="station-select" @change="syncStopStation(index)"><el-option v-for="station in stations" :key="station.id" :label="station.name + '（' + station.code + '）'" :value="station.id" /></el-select>
+          <el-time-picker v-if="index > 0" v-model="stop.arrivalClock" value-format="HH:mm:ss" placeholder="到达时间" />
+          <el-tag v-else type="info">到达时间同始发时间</el-tag>
           <el-input-number v-model="stop.stopoverTime" :min="0" :max="999" controls-position="right" placeholder="停留分钟" :disabled="isBoundaryStop(index)" />
           <el-button type="danger" class="row-delete-button" @click="removeStop(index)" :disabled="form.stops.length <= 2">删除</el-button>
         </div>
@@ -102,11 +103,11 @@ const seatTypeOptions = [
   { value: 2, label: '二等座' }
 ]
 
-const newStop = (sequence, stopoverTime = 5) => ({ sequence, stationId: null, departure: '', stopoverTime })
+const newStop = (sequence, stopoverTime = 5) => ({ sequence, stationId: null, departure: '', arrivalClock: '', stopoverTime })
 const form = reactive({
   trainNumber: '', trainType: 0, trainTag: '0', trainBrand: '0',
   startStation: '', endStation: '', startStationId: null, endStationId: null, startRegion: '', endRegion: '',
-  saleStatus: 0, departureTime: '', arrivalTime: '',
+  saleStatus: 0, departureTime: '',
   runStartDate: '2026-10-22', runEndDate: '2026-11-10',
   stops: [newStop(1, 0), newStop(2, 0)],
   fares: [{ seatType: 2, price: 5000 }],
@@ -184,9 +185,10 @@ const payload = () => ({
   startStation: form.stops[0]?.departure || '',
   endStation: form.stops[form.stops.length - 1]?.departure || '',
   departureTime: dateTime(form.runStartDate, form.departureTime),
-  arrivalTime: dateTime(form.runStartDate, form.arrivalTime),
+  arrivalTime: null,
   stops: form.stops.map((stop, index) => ({
     sequence: String(index + 1).padStart(2, '0'), stationId: stop.stationId, departure: stop.departure, arrival: stop.departure,
+    arrivalTime: index === 0 ? dateTime(form.runStartDate, form.departureTime) : dateTime(form.runStartDate, stop.arrivalClock),
     stopoverTime: isBoundaryStop(index) ? 0 : stop.stopoverTime
   })),
   fares: form.fares.map(fare => ({ ...fare, departure: form.stops[0]?.departure, arrival: form.stops[form.stops.length - 1]?.departure }))
@@ -204,7 +206,8 @@ const loadStations = async () => {
 
 const previewTrain = async () => {
   syncStopBoundaries()
-  if (!form.trainNumber || !form.runStartDate || !form.runEndDate || !form.departureTime || !form.arrivalTime) return ElMessage.warning('请完整填写车次和日期时间')
+  if (!form.trainNumber || !form.runStartDate || !form.runEndDate || !form.departureTime) return ElMessage.warning('请完整填写车次、始发时间和运行日期')
+  if (form.stops.slice(1).some(stop => !stop.arrivalClock)) return ElMessage.warning('请填写每个非始发站的到达时间')
   if (form.stops.length < 2 || form.stops.some(stop => !stop.stationId)) return ElMessage.warning('请从车站选项中选择至少两个经停站')
   if (!form.fares.length || form.fares.some(fare => fare.seatType == null || fare.price == null)) return ElMessage.warning('请至少填写一条完整全程票价')
   if (!form.carriages.length || form.carriages.some(carriage => !carriage.carriageNumber || !carriage.seatCount)) return ElMessage.warning('请至少配置一个车厢及座位数')
@@ -241,8 +244,8 @@ const editTrain = async (row) => {
   }, {}))
   Object.assign(form, {
     ...train,
-    departureTime: clockOf(train.departureTime), arrivalTime: clockOf(train.arrivalTime),
-    stops: stopList.map((stop, index) => ({ sequence: index + 1, stationId: stop.stationId || stationIdByName(stop.departure), departure: stop.departure, stopoverTime: stop.stopoverTime || 0 })),
+    departureTime: clockOf(train.departureTime),
+    stops: stopList.map((stop, index) => ({ sequence: index + 1, stationId: stop.stationId || stationIdByName(stop.departure), departure: stop.departure, arrivalClock: index === 0 ? '' : clockOf(stop.arrivalTime), stopoverTime: stop.stopoverTime || 0 })),
     fares: fares.map(fare => ({ seatType: fare.seatType, price: fare.price })), carriages: detail.carriages || []
   })
   form.trainTag = String(form.trainTag ?? '0')
@@ -252,7 +255,7 @@ const editTrain = async (row) => {
 }
 const resetForm = () => {
   editingId.value = null
-  Object.assign(form, { trainNumber: '', startStation: '', endStation: '', startStationId: null, endStationId: null, startRegion: '', endRegion: '', departureTime: '', arrivalTime: '', runStartDate: '2026-10-22', runEndDate: '2026-11-10', stops: [newStop(1, 0), newStop(2, 0)], fares: [{ seatType: 2, price: 5000 }], carriages: [{ carriageNumber: '01', carriageType: 2, seatCount: 20 }] })
+  Object.assign(form, { trainNumber: '', startStation: '', endStation: '', startStationId: null, endStationId: null, startRegion: '', endRegion: '', departureTime: '', runStartDate: '2026-10-22', runEndDate: '2026-11-10', stops: [newStop(1, 0), newStop(2, 0)], fares: [{ seatType: 2, price: 5000 }], carriages: [{ carriageNumber: '01', carriageType: 2, seatCount: 20 }] })
   syncStopBoundaries()
 }
 const changePauseStatus = async (planStatus) => {

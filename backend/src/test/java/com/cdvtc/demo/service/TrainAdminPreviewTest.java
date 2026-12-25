@@ -62,10 +62,10 @@ class TrainAdminPreviewTest {
         TrainSaveRequest request = new TrainSaveRequest();
         request.setTrainNumber("G-PREVIEW");
         request.setDepartureTime(LocalDateTime.of(2026, 10, 22, 8, 0));
-        request.setArrivalTime(LocalDateTime.of(2026, 10, 22, 10, 0));
+        request.setArrivalTime(null);
         request.setRunStartDate(LocalDate.of(2026, 10, 22));
         request.setRunEndDate(LocalDate.of(2026, 10, 22));
-        request.setStops(List.of(stop("01", 1L, "甲", 0), stop("02", 2L, "乙", 10), stop("03", 3L, "丙", 0)));
+        request.setStops(List.of(stop("01", 1L, "甲", 0, 8, 0), stop("02", 2L, "乙", 10, 9, 0), stop("03", 3L, "丙", 0, 10, 0)));
         when(stationMapper.selectById(1L)).thenReturn(station(1L, "甲"));
         when(stationMapper.selectById(2L)).thenReturn(station(2L, "乙"));
         when(stationMapper.selectById(3L)).thenReturn(station(3L, "丙"));
@@ -100,10 +100,10 @@ class TrainAdminPreviewTest {
         TrainSaveRequest request = new TrainSaveRequest();
         request.setTrainNumber("G-UNKNOWN-STATION");
         request.setDepartureTime(LocalDateTime.of(2026, 10, 22, 8, 0));
-        request.setArrivalTime(LocalDateTime.of(2026, 10, 22, 10, 0));
+        request.setArrivalTime(null);
         request.setRunStartDate(LocalDate.of(2026, 10, 22));
         request.setRunEndDate(LocalDate.of(2026, 10, 22));
-        request.setStops(List.of(stop("01", 99L, "不存在站", 0), stop("02", 99L, "不存在站", 0)));
+        request.setStops(List.of(stop("01", 99L, "不存在站", 0, 8, 0), stop("02", 99L, "不存在站", 0, 9, 0)));
         TrainSaveRequest.CarriageItem carriage = new TrainSaveRequest.CarriageItem();
         carriage.setCarriageNumber("01");
         carriage.setCarriageType(2);
@@ -120,12 +120,13 @@ class TrainAdminPreviewTest {
         return station;
     }
 
-    private static TrainSaveRequest.Stop stop(String sequence, Long stationId, String station, int stopover) {
+    private static TrainSaveRequest.Stop stop(String sequence, Long stationId, String station, int stopover, int hour, int minute) {
         TrainSaveRequest.Stop stop = new TrainSaveRequest.Stop();
         stop.setSequence(sequence);
         stop.setStationId(stationId);
         stop.setDeparture(station);
         stop.setStopoverTime(stopover);
+        stop.setArrivalTime(LocalDateTime.of(2026, 10, 22, hour, minute));
         return stop;
     }
 }
